@@ -33,6 +33,7 @@
 
 #include "SDL_loadso.h"
 #include "SDL_androidvulkan.h"
+#include "../../core/android/SDL_android.h"
 #include "SDL_syswm.h"
 
 #ifdef __aarch64__
@@ -319,9 +320,21 @@ SDL_bool Android_Vulkan_CreateSurface(_THIS,
     createInfo.sType = VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR;
     createInfo.pNext = NULL;
     createInfo.flags = 0;
+    /* STK: the activity thread releases native_window when its surface is
+     * destroyed (onNativeSurfaceDestroyed, with Android_ActivityMutex held),
+     * which can happen at any time while the app goes to the background.
+     * Hold the mutex while the surface is created, and fail instead of
+     * passing a NULL window, which crashes in the Vulkan loader. */
+    Android_ActivityMutex_Lock();
     createInfo.window = windowData->native_window;
+    if (!createInfo.window) {
+        Android_ActivityMutex_Unlock();
+        SDL_SetError("The Android native window is not available");
+        return SDL_FALSE;
+    }
     result = vkCreateAndroidSurfaceKHR(instance, &createInfo,
                                        NULL, surface);
+    Android_ActivityMutex_Unlock();
     if (result != VK_SUCCESS) {
         SDL_SetError("vkCreateAndroidSurfaceKHR failed: %s",
                      SDL_Vulkan_GetResultString(result));
