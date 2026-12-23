@@ -487,6 +487,18 @@ static BOOL SDL_UIKitIsExternalDisplayScene(UIScene *scene)
 }
 
 #if !TARGET_OS_TV
+/* iPhone Duo letterboxes an app whose Info.plist doesn't list portrait, so a
+ * landscape-only app lists it and sets SDL_HINT_ORIENTATIONS before calling
+ * UIApplicationMain, which limits the launch screen too. */
+- (UIInterfaceOrientationMask)application:(UIApplication *)application supportedInterfaceOrientationsForWindow:(UIWindow *)window
+{
+    NSUInteger orientations = UIKit_GetHintOrientations();
+    if (orientations != 0) {
+        return orientations;
+    }
+    return [application supportedInterfaceOrientationsForWindow:window];
+}
+
 - (void)windowScene:(UIWindowScene *)windowScene didUpdateCoordinateSpace:(id<UICoordinateSpace>)previousCoordinateSpace interfaceOrientation:(UIInterfaceOrientation)previousInterfaceOrientation traitCollection:(UITraitCollection *)previousTraitCollection
 {
     /* The status bar's orientation notification doesn't come in the UIScene life cycle */

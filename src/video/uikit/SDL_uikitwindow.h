@@ -42,6 +42,9 @@ extern SDL_bool UIKit_GetWindowWMInfo(_THIS, SDL_Window * window,
 
 extern NSUInteger UIKit_GetSupportedOrientations(SDL_Window * window);
 
+/* The orientations in SDL_HINT_ORIENTATIONS, or 0 if it isn't set */
+extern NSUInteger UIKit_GetHintOrientations(void);
+
 @class UIWindow;
 
 @interface SDL_WindowData : NSObject

@@ -216,6 +216,15 @@ CGRect UIKit_ComputeViewFrame(SDL_Window *window, UIScreen *screen)
     }
 
 #if !TARGET_OS_TV
+    /* The bounds of a window in a scene are always right, and a landscape-only
+     * app can still get a portrait scene (the inner display of iPhone Duo, or a
+     * resized window on iPad), so the workaround below must not flip them. */
+    if (@available(iOS 13.0, *)) {
+        if (data != nil && data.uiwindow.windowScene != nil) {
+            return frame;
+        }
+    }
+
     /* iOS 10 seems to have a bug where, in certain conditions, putting the
      * device to sleep with the a landscape-only app open, re-orienting the
      * device to portrait, and turning it back on will result in the screen

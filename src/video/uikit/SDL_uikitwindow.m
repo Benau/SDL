@@ -115,7 +115,13 @@ static int SetupWindowData(_THIS, SDL_Window *window, UIWindow *uiwindow, SDL_bo
     }
 
 #if !TARGET_OS_TV
-    if (displaydata.uiscreen == [UIScreen mainScreen]) {
+    /* The size of a window in a scene is always right, see
+     * UIKit_ComputeViewFrame */
+    BOOL inScene = NO;
+    if (@available(iOS 13.0, *)) {
+        inScene = uiwindow.windowScene != nil;
+    }
+    if (displaydata.uiscreen == [UIScreen mainScreen] && !inScene) {
         NSUInteger orients = UIKit_GetSupportedOrientations(window);
         BOOL supportsLandscape = (orients & UIInterfaceOrientationMaskLandscape) != 0;
         BOOL supportsPortrait = (orients & (UIInterfaceOrientationMaskPortrait|UIInterfaceOrientationMaskPortraitUpsideDown)) != 0;
@@ -428,25 +434,13 @@ SDL_bool UIKit_GetWindowWMInfo(_THIS, SDL_Window * window, SDL_SysWMinfo * info)
 }
 
 #if !TARGET_OS_TV
-NSUInteger UIKit_GetSupportedOrientations(SDL_Window * window)
+NSUInteger UIKit_GetHintOrientations(void)
 {
     const char *hint = SDL_GetHint(SDL_HINT_ORIENTATIONS);
-    NSUInteger validOrientations = UIInterfaceOrientationMaskAll;
     NSUInteger orientationMask = 0;
 
-    @autoreleasepool {
-        SDL_WindowData *data = (__bridge SDL_WindowData *) window->driverdata;
-        UIApplication *app = [UIApplication sharedApplication];
-
-        /* Get all possible valid orientations. If the app delegate doesn't tell
-         * us, we get the orientations from Info.plist via UIApplication. */
-        if ([app.delegate respondsToSelector:@selector(application:supportedInterfaceOrientationsForWindow:)]) {
-            validOrientations = [app.delegate application:app supportedInterfaceOrientationsForWindow:data.uiwindow];
-        } else {
-            validOrientations = [app supportedInterfaceOrientationsForWindow:data.uiwindow];
-        }
-
-        if (hint != NULL) {
+    if (hint != NULL) {
+        @autoreleasepool {
             NSArray *orientations = [@(hint) componentsSeparatedByString:@" "];
 
             if ([orientations containsObject:@"LandscapeLeft"]) {
@@ -462,6 +456,29 @@ NSUInteger UIKit_GetSupportedOrientations(SDL_Window * window)
                 orientationMask |= UIInterfaceOrientationMaskPortraitUpsideDown;
             }
         }
+    }
+
+    return orientationMask;
+}
+
+NSUInteger UIKit_GetSupportedOrientations(SDL_Window * window)
+{
+    NSUInteger validOrientations = UIInterfaceOrientationMaskAll;
+    NSUInteger orientationMask = 0;
+
+    @autoreleasepool {
+        SDL_WindowData *data = (__bridge SDL_WindowData *) window->driverdata;
+        UIApplication *app = [UIApplication sharedApplication];
+
+        /* Get all possible valid orientations. If the app delegate doesn't tell
+         * us, we get the orientations from Info.plist via UIApplication. */
+        if ([app.delegate respondsToSelector:@selector(application:supportedInterfaceOrientationsForWindow:)]) {
+            validOrientations = [app.delegate application:app supportedInterfaceOrientationsForWindow:data.uiwindow];
+        } else {
+            validOrientations = [app supportedInterfaceOrientationsForWindow:data.uiwindow];
+        }
+
+        orientationMask = UIKit_GetHintOrientations();
 
         if (orientationMask == 0 && (window->flags & SDL_WINDOW_RESIZABLE)) {
             /* any orientation is okay. */
