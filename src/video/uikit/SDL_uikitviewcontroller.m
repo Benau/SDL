@@ -445,7 +445,11 @@ SDL_HideHomeIndicatorHintChanged(void *userdata, const char *name, const char *o
     CGRect kbrect;
 #endif
 
-    if (!SDL_IsTextInputActive() && !hidingKeyboard && !rotatingOrientation) {
+    /* iOS also sends this without any keyboard to show, for example after
+     * iPhone Duo is unfolded. Starting the text input then would open the
+     * keyboard for real, so only do it if our text field is being edited. */
+    if (!SDL_IsTextInputActive() && !hidingKeyboard && !rotatingOrientation &&
+        textField.isFirstResponder) {
         shouldStartTextInput = YES;
     }
 
