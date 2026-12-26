@@ -141,6 +141,11 @@ static UIImage *SDL_LoadLaunchImageNamed(NSString *name, int screenh)
 
 @interface SDLLaunchStoryboardViewController : UIViewController
 @property (nonatomic, strong) UIViewController *storyboardViewController;
+/* The orientation in which iOS shows the launch screen, or unknown if it can be rotated */
+@property (nonatomic) UIInterfaceOrientation keptOrientation;
+/* The launch screen is always displayed like in this orientation if it's known */
+@property (nonatomic) UIInterfaceOrientation launchOrientation;
+- (void)placeLaunchScreen;
 - (instancetype)initWithStoryboardViewController:(UIViewController *)storyboardViewController;
 @end
 
@@ -182,6 +187,52 @@ static UIImage *SDL_LoadLaunchImageNamed(NSString *name, int screenh)
     }
 #endif
     return UIStatusBarStyleDefault;
+}
+
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations {
+    if (self.keptOrientation != UIInterfaceOrientationUnknown) {
+        return (UIInterfaceOrientationMask)(1 << self.keptOrientation);
+    }
+    NSUInteger orientations = UIKit_GetHintOrientations();
+    return orientations != 0 ? orientations : [super supportedInterfaceOrientations];
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    [self placeLaunchScreen];
+}
+
+/* Rotates the launch screen back by the angle the interface was rotated since
+ * the launch, so it stays the same on the screen. */
+- (void)placeLaunchScreen {
+    UIView *content = self.storyboardViewController.view;
+    UIWindow *window = self.view.window;
+    if (self.launchOrientation == UIInterfaceOrientationUnknown || window == nil) {
+        return;
+    }
+
+    id<UICoordinateSpace> fixed = window.screen.fixedCoordinateSpace;
+    const CGPoint origin = [self.view convertPoint:CGPointZero fromCoordinateSpace:fixed];
+    const CGPoint xaxis = [self.view convertPoint:CGPointMake(100, 0) fromCoordinateSpace:fixed];
+    CGFloat angle = atan2(xaxis.y - origin.y, xaxis.x - origin.x);
+    if (self.launchOrientation == UIInterfaceOrientationLandscapeRight) {
+        angle += M_PI_2;
+    } else if (self.launchOrientation == UIInterfaceOrientationLandscapeLeft) {
+        angle -= M_PI_2;
+    } else if (self.launchOrientation == UIInterfaceOrientationPortraitUpsideDown) {
+        angle += M_PI;
+    }
+
+    CGSize size = self.view.bounds.size;
+    if (fabs(sin(angle)) > 0.5) {
+        size = CGSizeMake(size.height, size.width);
+    }
+    [UIView performWithoutAnimation:^{
+        content.autoresizingMask = UIViewAutoresizingNone;
+        content.transform = CGAffineTransformMakeRotation(angle);
+        content.bounds = CGRectMake(0, 0, size.width, size.height);
+        content.center = CGPointMake(CGRectGetMidX(self.view.bounds), CGRectGetMidY(self.view.bounds));
+    }];
 }
 
 @end
@@ -365,6 +416,9 @@ static UIImage *SDL_LoadLaunchImageNamed(NSString *name, int screenh)
 @end
 
 static BOOL SDL_UIKitSceneMainStarted = NO;
+/* The delegate of the scene which shows the launch screen. UIKit creates one for
+ * the scene, so it isn't the delegate of the application. */
+static __weak id SDL_UIKitLaunchSceneDelegate = nil;
 
 static BOOL SDL_UIKitIsExternalDisplayScene(UIScene *scene) API_AVAILABLE(ios(13.0), tvos(13.0));
 static BOOL SDL_UIKitIsExternalDisplayScene(UIScene *scene)
@@ -427,6 +481,7 @@ static BOOL SDL_UIKitIsExternalDisplayScene(UIScene *scene)
 
     UIWindowScene *windowScene = (UIWindowScene *)scene;
     windowScene.delegate = self;
+    SDL_UIKitLaunchSceneDelegate = self;
 
     NSBundle *bundle = [NSBundle mainBundle];
 
@@ -456,10 +511,19 @@ static BOOL SDL_UIKitIsExternalDisplayScene(UIScene *scene)
 
     if (vc.view) {
         sceneLaunchWindow = [[UIWindow alloc] initWithWindowScene:windowScene];
-        sceneLaunchWindow.frame = windowScene.coordinateSpace.bounds;
         sceneLaunchWindow.windowLevel = UIWindowLevelNormal + 1.0;
-        sceneLaunchWindow.hidden = NO;
+#if !TARGET_OS_TV
+        /* iPhone shows the launch screen in portrait if Info.plist lists it, even
+         * if the app only supports landscape. Keep that until there is a window
+         * of SDL, see releaseLaunchOrientation. */
+        if ([vc isKindOfClass:[SDLLaunchStoryboardViewController class]]) {
+            SDLLaunchStoryboardViewController *launchVc = (SDLLaunchStoryboardViewController *)vc;
+            launchVc.launchOrientation = windowScene.interfaceOrientation;
+            launchVc.keptOrientation = windowScene.interfaceOrientation;
+        }
+#endif
         sceneLaunchWindow.rootViewController = vc;
+        sceneLaunchWindow.hidden = NO;
     }
 #endif
 
@@ -493,6 +557,9 @@ static BOOL SDL_UIKitIsExternalDisplayScene(UIScene *scene)
 - (UIInterfaceOrientationMask)application:(UIApplication *)application supportedInterfaceOrientationsForWindow:(UIWindow *)window
 {
     NSUInteger orientations = UIKit_GetHintOrientations();
+    if ([window.rootViewController isKindOfClass:[SDLLaunchStoryboardViewController class]]) {
+        return [window.rootViewController supportedInterfaceOrientations];
+    }
     if (orientations != 0) {
         return orientations;
     }
@@ -539,6 +606,67 @@ static BOOL SDL_UIKitIsExternalDisplayScene(UIScene *scene)
 /* The active, inactive, foreground and background changes of the scene are not
  * handled here: UIKit still posts the notifications of UIApplication for them,
  * which SDL_LifecycleObserver sends already. */
+
+#if !TARGET_OS_TV
+/* Called before the first window of SDL is created, which rotates the scene when
+ * it is shown, because the launch screen no longer keeps the orientation. */
+- (void)releaseLaunchOrientation
+{
+    UIViewController *vc = sceneLaunchWindow.rootViewController;
+    if ([vc isKindOfClass:[SDLLaunchStoryboardViewController class]]) {
+        ((SDLLaunchStoryboardViewController *)vc).keptOrientation = UIInterfaceOrientationUnknown;
+    }
+}
+
+/* Called after the first window of SDL is shown. The scene is only rotated by the
+ * run loop, which the application can block for seconds while it loads, and until
+ * then iOS can show a part of the screen in black. So run it until the scene has
+ * its new size, and a bit more because the size is known before the rotation is
+ * displayed. The launch screen looks the same all the time. */
+- (void)waitForRotationBehindLaunchScreen
+{
+    UIWindow *window = sceneLaunchWindow;
+    const NSUInteger orientations = UIKit_GetHintOrientations();
+    if (window == nil || orientations == 0 || ![window.rootViewController isKindOfClass:[SDLLaunchStoryboardViewController class]]) {
+        return;
+    }
+
+    SDLLaunchStoryboardViewController *vc = (SDLLaunchStoryboardViewController *)window.rootViewController;
+    if ((orientations & (1 << vc.launchOrientation)) != 0) {
+        return;
+    }
+
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(hideLaunchScreen) object:nil];
+#if defined(__IPHONE_16_0) && __IPHONE_OS_VERSION_MAX_ALLOWED >= __IPHONE_16_0
+    if (@available(iOS 16.0, *)) {
+        /* The launch screen is above the window of SDL, and since iOS 16 its
+         * orientations are only asked for again if they are said to be changed */
+        [UIView performWithoutAnimation:^{
+            [vc setNeedsUpdateOfSupportedInterfaceOrientations];
+        }];
+    }
+#endif
+
+    const CFTimeInterval start = CACurrentMediaTime();
+    CFTimeInterval rotated = 0;
+    while (CACurrentMediaTime() - start < 1.0 && (rotated == 0 || CACurrentMediaTime() - rotated < 0.1)) {
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, FALSE);
+        /* The orientation of the scene changes before its size, and the window of
+         * the launch screen can keep its old size, so compare neither of them
+         * with each other */
+        const UIInterfaceOrientation orientation = window.windowScene.interfaceOrientation;
+        const CGSize sceneSize = window.windowScene.coordinateSpace.bounds.size;
+        const BOOL sizeRotated = UIInterfaceOrientationIsLandscape(orientation) == (sceneSize.width > sceneSize.height);
+        if ((orientations & (1 << orientation)) == 0 || !sizeRotated) {
+            rotated = 0;
+        } else if (rotated == 0) {
+            rotated = CACurrentMediaTime();
+            [vc placeLaunchScreen];
+        }
+    }
+    [self performSelector:@selector(hideLaunchScreen) withObject:nil afterDelay:0.0];
+}
+#endif
 
 - (void)hideLaunchScreen
 {
@@ -785,6 +913,22 @@ static BOOL SDL_UIKitIsExternalDisplayScene(UIScene *scene)
 #endif
 
 @end
+
+#if !TARGET_OS_TV
+void UIKit_ReleaseLaunchOrientation(void)
+{
+    if (@available(iOS 13.0, *)) {
+        [(SDLUIKitSceneDelegate *)SDL_UIKitLaunchSceneDelegate releaseLaunchOrientation];
+    }
+}
+
+void UIKit_WaitForRotationBehindLaunchScreen(void)
+{
+    if (@available(iOS 13.0, *)) {
+        [(SDLUIKitSceneDelegate *)SDL_UIKitLaunchSceneDelegate waitForRotationBehindLaunchScreen];
+    }
+}
+#endif
 
 #endif /* SDL_VIDEO_DRIVER_UIKIT */
 

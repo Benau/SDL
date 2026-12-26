@@ -175,6 +175,12 @@ int UIKit_CreateWindow(_THIS, SDL_Window *window)
             }
         }
 
+#if !TARGET_OS_TV
+        if (data.uiscreen == [UIScreen mainScreen]) {
+            UIKit_ReleaseLaunchOrientation();
+        }
+#endif
+
         /* If monitor has a resolution of 0x0 (hasn't been explicitly set by the
          * user, so it's in standby), try to force the display to a resolution
          * that most closely matches the desired window size. */
@@ -256,6 +262,9 @@ void UIKit_ShowWindow(_THIS, SDL_Window * window)
         SDL_DisplayData *displaydata;
         SDL_WindowData *data = (__bridge SDL_WindowData *) window->driverdata;
         [data.uiwindow makeKeyAndVisible];
+#if !TARGET_OS_TV
+        UIKit_WaitForRotationBehindLaunchScreen();
+#endif
 
         /* Make this window the current mouse focus for touch input */
         display = SDL_GetDisplayForWindow(window);

@@ -55,4 +55,9 @@ API_AVAILABLE(ios(13.0), tvos(13.0))
 
 @end
 
+/* The launch screen keeps the orientation it was launched in until the first
+ * window of SDL is created, and still looks the same while the window is rotated */
+extern void UIKit_ReleaseLaunchOrientation(void);
+extern void UIKit_WaitForRotationBehindLaunchScreen(void);
+
 /* vi: set ts=4 sw=4 expandtab: */
