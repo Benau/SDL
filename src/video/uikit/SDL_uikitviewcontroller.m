@@ -278,9 +278,12 @@ SDL_HideHomeIndicatorHintChanged(void *userdata, const char *name, const char *o
         }
     }
 
-    /* By default, fullscreen and borderless windows get all screen gestures */
+    /* By default, fullscreen and borderless windows get the screen gestures
+     * first, except the ones of the right edge: if both the bottom and the
+     * right edge are deferred, iPadOS ignores a drag from the bottom right
+     * corner, which turns a full screen app back into a window. */
     if ((window->flags & (SDL_WINDOW_FULLSCREEN|SDL_WINDOW_BORDERLESS)) != 0) {
-        return UIRectEdgeAll;
+        return UIRectEdgeAll & ~UIRectEdgeRight;
     } else {
         return UIRectEdgeNone;
     }
