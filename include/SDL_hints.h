@@ -678,6 +678,21 @@ extern "C" {
 #define SDL_HINT_IOS_HIDE_HOME_INDICATOR "SDL_IOS_HIDE_HOME_INDICATOR"
 
 /**
+ * A variable controlling whether the iOS view is letterboxed to at most a
+ * square when the window is taller than it is wide.
+ *
+ * This hint is checked when the view frame is computed. When set to "1" and
+ * the window bounds are taller than wide, the SDL view is centered in the
+ * window with the window's width as its height, and the areas above and below
+ * it are left to the window. The render size, touches and the keyboard offset
+ * all follow the smaller view, so the game keeps a landscape layout in
+ * portrait or narrow windows (Split View, an unfolded foldable held upright).
+ *
+ * The default is "0": the view fills the window.
+ */
+#define SDL_HINT_IOS_LETTERBOX "SDL_IOS_LETTERBOX"
+
+/**
  * A variable that lets you enable joystick (and gamecontroller) events even
  * when your app is in the background.
  *

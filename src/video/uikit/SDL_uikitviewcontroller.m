@@ -225,6 +225,21 @@ SDL_HideHomeIndicatorHintChanged(void *userdata, const char *name, const char *o
 
 - (void)viewDidLayoutSubviews
 {
+    SDL_WindowData *data = (__bridge SDL_WindowData *)window->driverdata;
+    if (data != nil && data.uiwindow != nil) {
+        /* The window lays its root view out to the full window bounds, so
+         * restore the view frame computed for the window (which is smaller
+         * when SDL_HINT_IOS_LETTERBOX is set) and the keyboard offset. */
+#ifdef SDL_IPHONE_KEYBOARD
+        [self updateKeyboard];
+#else
+        CGRect frame = UIKit_ComputeViewFrame(window, data.uiwindow.screen);
+        if (!CGRectEqualToRect(self.view.frame, frame)) {
+            self.view.frame = frame;
+        }
+#endif
+    }
+
     const CGSize size = self.view.bounds.size;
     int w = (int) size.width;
     int h = (int) size.height;
@@ -457,11 +472,19 @@ SDL_HideHomeIndicatorHintChanged(void *userdata, const char *name, const char *o
 #if !TARGET_OS_TV
     kbrect = [[notification userInfo][UIKeyboardFrameEndUserInfoKey] CGRectValue];
 
-    /* The keyboard rect is in the coordinate space of the screen/window, but we
-     * want its height in the coordinate space of the view. */
-    kbrect = [self.view convertRect:kbrect fromView:nil];
-
-    [self setKeyboardHeight:(int)kbrect.size.height];
+    /* The keyboard rect is in screen coordinates. Only the part that overlaps
+     * the view covers it: with SDL_HINT_IOS_LETTERBOX the view may not reach
+     * the bottom of the window. */
+    SDL_WindowData *data = (__bridge SDL_WindowData *)window->driverdata;
+    if (self.view.window != nil) {
+        /* Not fromWindow:nil, which ignores the position of a window that
+         * doesn't start at the screen's origin (windowed apps on iPad) */
+        UIScreen *screen = self.view.window.screen;
+        kbrect = [self.view.window convertRect:kbrect fromCoordinateSpace:screen.coordinateSpace];
+    }
+    CGRect viewrect = UIKit_ComputeViewFrame(window, data.uiwindow.screen);
+    CGRect overlap = CGRectIntersection(kbrect, viewrect);
+    [self setKeyboardHeight:(CGRectIsNull(overlap) ? 0 : (int)overlap.size.height)];
 #endif
 
     if (shouldStartTextInput) {
@@ -561,7 +584,9 @@ SDL_HideHomeIndicatorHintChanged(void *userdata, const char *name, const char *o
     frame.origin.x += offset.x;
     frame.origin.y += offset.y;
 
-    self.view.frame = frame;
+    if (!CGRectEqualToRect(self.view.frame, frame)) {
+        self.view.frame = frame;
+    }
 }
 
 - (void)setKeyboardHeight:(int)height

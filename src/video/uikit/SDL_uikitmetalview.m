@@ -89,7 +89,7 @@ SDL_MetalView UIKit_Metal_CreateView(_THIS, SDL_Window * window)
         scale = data.uiwindow.screen.nativeScale;
     }
 
-    metalview = [[SDL_uikitmetalview alloc] initWithFrame:data.uiwindow.bounds
+    metalview = [[SDL_uikitmetalview alloc] initWithFrame:UIKit_ComputeViewFrame(window, data.uiwindow.screen)
                                                     scale:scale];
     if (metalview == nil) {
         SDL_OutOfMemory();

@@ -198,6 +198,21 @@ SDL_bool UIKit_IsSystemVersionAtLeast(double version)
     return [[UIDevice currentDevice].systemVersion doubleValue] >= version;
 }
 
+/* Limits the view to a square centered in a window that is taller than it is
+ * wide, when SDL_HINT_IOS_LETTERBOX is set. The rest of the window stays
+ * empty, so the game keeps its landscape layout in portrait and narrow
+ * windows. */
+static CGRect UIKit_ApplyLetterbox(CGRect frame)
+{
+    if (SDL_GetHintBoolean(SDL_HINT_IOS_LETTERBOX, SDL_FALSE) &&
+        frame.size.height > frame.size.width) {
+        const CGFloat height = frame.size.width;
+        frame.origin.y += (frame.size.height - height) / 2.0;
+        frame.size.height = height;
+    }
+    return frame;
+}
+
 CGRect UIKit_ComputeViewFrame(SDL_Window *window, UIScreen *screen)
 {
     SDL_WindowData *data = (__bridge SDL_WindowData *) window->driverdata;
@@ -221,7 +236,7 @@ CGRect UIKit_ComputeViewFrame(SDL_Window *window, UIScreen *screen)
      * resized window on iPad), so the workaround below must not flip them. */
     if (@available(iOS 13.0, *)) {
         if (data != nil && data.uiwindow.windowScene != nil) {
-            return frame;
+            return UIKit_ApplyLetterbox(frame);
         }
     }
 
@@ -247,7 +262,7 @@ CGRect UIKit_ComputeViewFrame(SDL_Window *window, UIScreen *screen)
     }
 #endif
 
-    return frame;
+    return UIKit_ApplyLetterbox(frame);
 }
 
 void UIKit_ForceUpdateHomeIndicator(void)

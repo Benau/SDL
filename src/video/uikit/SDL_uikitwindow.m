@@ -104,6 +104,7 @@ static int SetupWindowData(_THIS, SDL_Window *window, UIWindow *uiwindow, SDL_bo
     window->driverdata = (void *) CFBridgingRetain(data);
 
     data.uiwindow = uiwindow;
+    uiwindow.backgroundColor = [UIColor blackColor];
 
     /* only one window on iOS, always shown */
     window->flags &= ~SDL_WINDOW_HIDDEN;
